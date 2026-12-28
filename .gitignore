@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# Secretos, tokens y estado local
+token
+refresh_token
+machine_id
+history.json
+*.key
+*.pem
+.env
+.env.*
+
+# Archivos descargados, pruebas y empaquetados temporales
+*.pdf
+*.zip
+*.tar.gz
+*.bak
+*.tmp
+*.log
+
+# Editores y sistema
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*~
