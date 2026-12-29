@@ -22,7 +22,13 @@ if exist "%LOCALAPPDATA%\wuolah\venv\Scripts\python.exe" (
     exit /b %ERRORLEVEL%
 )
 
-py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)" >nul 2>nul
+python -c "import sys, requests; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)" >nul 2>nul
+if %ERRORLEVEL% equ 0 (
+    python -m wuolah_cli %*
+    exit /b %ERRORLEVEL%
+)
+
+py -3 -c "import sys, requests; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)" >nul 2>nul
 if %ERRORLEVEL% equ 0 (
     py -3 -m wuolah_cli %*
     exit /b %ERRORLEVEL%
@@ -31,6 +37,12 @@ if %ERRORLEVEL% equ 0 (
 python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)" >nul 2>nul
 if %ERRORLEVEL% equ 0 (
     python -m wuolah_cli %*
+    exit /b %ERRORLEVEL%
+)
+
+py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)" >nul 2>nul
+if %ERRORLEVEL% equ 0 (
+    py -3 -m wuolah_cli %*
     exit /b %ERRORLEVEL%
 )
 

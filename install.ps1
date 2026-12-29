@@ -137,23 +137,44 @@ if ($Uninstall) {
     Invoke-Uninstall
 }
 
-function Test-RealPython {
-    param([string]$Exe, [string[]]$PrefixArgs = @())
-    if (-not $Exe -or $Exe -like "*\WindowsApps\*") { return $false }
+function Invoke-QuietCheck {
+    param([string]$Exe, [string[]]$CmdArgs)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     try {
-        $allArgs = $PrefixArgs + @("-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)")
-        & $Exe @allArgs *> $null
+        & $Exe @CmdArgs *> $null
         return ($LASTEXITCODE -eq 0)
     } catch {
         return $false
+    } finally {
+        $ErrorActionPreference = $prev
     }
+}
+
+function Invoke-Native {
+    param([string]$Exe, [string[]]$CmdArgs)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $Exe @CmdArgs
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
+
+function Test-RealPython {
+    param([string]$Exe, [string[]]$PrefixArgs = @())
+    if (-not $Exe -or $Exe -like "*\WindowsApps\*") { return $false }
+    $allArgs = $PrefixArgs + @("-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)")
+    return (Invoke-QuietCheck -Exe $Exe -CmdArgs $allArgs)
 }
 
 function Find-PythonInvocation {
     foreach ($pair in @(
-        @{ Exe = "py"; Prefix = @("-3") },
         @{ Exe = "python"; Prefix = @() },
-        @{ Exe = "python3"; Prefix = @() }
+        @{ Exe = "python3"; Prefix = @() },
+        @{ Exe = "py"; Prefix = @("-3") }
     )) {
         $cmd = Get-Command $pair.Exe -ErrorAction SilentlyContinue
         if ($cmd -and (Test-RealPython -Exe $cmd.Source -PrefixArgs $pair.Prefix)) {
@@ -288,7 +309,13 @@ function Install-MissingDeps {
 
     foreach ($pkg in $missing) {
         Write-Host "[*] Installing $($pkg.Label) ($($pkg.WingetId))..."
-        & $winget.Source install --id $pkg.WingetId --exact --accept-package-agreements --accept-source-agreements
+        $exitCode = Invoke-Native -Exe $winget.Source -CmdArgs @(
+            "install", "--id", $pkg.WingetId, "--exact",
+            "--accept-package-agreements", "--accept-source-agreements"
+        )
+        if ($exitCode -ne 0) {
+            Write-Host "[!] winget returned exit code $exitCode for $($pkg.WingetId) (continuing)."
+        }
     }
     Refresh-SessionPath
 }
@@ -347,17 +374,18 @@ if ((Test-Path $VenvDir) -and -not (Test-RealPython -Exe $venvPython)) {
 if (-not (Test-Path $venvPython)) {
     Write-Host "[*] Creating Python virtual environment in $VenvDir..."
     $venvArgs = $pyInfo.Prefix + @("-m", "venv", $VenvDir)
-    & $pyInfo.Exe @venvArgs
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $venvPython)) {
+    $venvExit = Invoke-Native -Exe $pyInfo.Exe -CmdArgs $venvArgs
+    if ($venvExit -ne 0 -or -not (Test-Path $venvPython)) {
         throw "Failed to create Python venv in $VenvDir"
     }
 }
 
-& $venvPython -c "import requests" *> $null
-if ($LASTEXITCODE -ne 0) {
+if (-not (Invoke-QuietCheck -Exe $venvPython -CmdArgs @("-c", "import requests"))) {
     Write-Host "[*] Installing requests inside virtual environment..."
-    & $venvPython -m pip install --quiet --upgrade pip requests
-    if ($LASTEXITCODE -ne 0) {
+    $pipExit = Invoke-Native -Exe $venvPython -CmdArgs @(
+        "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--upgrade", "pip", "requests"
+    )
+    if ($pipExit -ne 0) {
         throw "Failed to install Python dependencies in $VenvDir"
     }
 }
