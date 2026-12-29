@@ -55,7 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-p",
         "--paste",
         action="store_true",
-        help="Leer la URL del portapapeles (wl-paste, xclip, xsel o pbpaste)",
+        help="Leer la URL del portapapeles (Windows, wl-paste, xclip, xsel o pbpaste)",
     )
     parser.add_argument(
         "-i",
@@ -130,7 +130,7 @@ def build_parser() -> argparse.ArgumentParser:
         const="__FROM_CLIPBOARD_OR_PROMPT__",
         default=None,
         metavar="JWT",
-        help="Guardar un accessToken en ~/.local/state/wuolah/token",
+        help=f"Guardar un accessToken en {TOKEN_FILE}",
     )
     parser.add_argument(
         "--set-refresh",
@@ -272,8 +272,19 @@ def _resolve_input_args(args: argparse.Namespace) -> tuple[str | None, str | Non
     return page_url, raw_output
 
 
+def _configure_stdio() -> None:
+    """Fuerza UTF-8 en stdout/stderr para evitar errores en consolas Windows."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main() -> int:
     """Punto de entrada principal del CLI."""
+    _configure_stdio()
     parser = build_parser()
     args = parser.parse_args()
 

@@ -2,18 +2,42 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
-STATE_DIR = Path.home() / ".local" / "state" / "wuolah"
+
+def get_state_dir() -> Path:
+    """Devuelve el directorio de estado persistente según el sistema operativo."""
+    override = os.environ.get("WUOLAH_STATE_DIR")
+    if override:
+        return Path(os.path.expanduser(override))
+    if sys.platform == "win32":
+        base = Path(
+            os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")
+        )
+        return base / "wuolah" / "state"
+    return Path.home() / ".local" / "state" / "wuolah"
+
+
+def get_share_dir() -> Path:
+    """Devuelve el directorio de recursos compartidos según el sistema operativo."""
+    if sys.platform == "win32":
+        base = Path(
+            os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")
+        )
+        return base / "wuolah" / "app"
+    return Path.home() / ".local" / "share" / "wuolah"
+
+
+STATE_DIR = get_state_dir()
 TOKEN_FILE = STATE_DIR / "token"
 REFRESH_FILE = STATE_DIR / "refresh_token"
 MACHINE_ID_FILE = STATE_DIR / "machine_id"
 HISTORY_FILE = STATE_DIR / "history.json"
 
 _LOCAL_CLEANER = Path(__file__).resolve().parent.parent / "cleaner" / "clean.mjs"
-_INSTALLED_CLEANER = (
-    Path.home() / ".local" / "share" / "wuolah" / "cleaner" / "clean.mjs"
-)
+_INSTALLED_CLEANER = get_share_dir() / "cleaner" / "clean.mjs"
 CLEANER_SCRIPT = _LOCAL_CLEANER if _LOCAL_CLEANER.is_file() else _INSTALLED_CLEANER
 
 AD_UNITS = [
