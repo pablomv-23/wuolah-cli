@@ -30,11 +30,16 @@ def _find_omarchy_cmd(name: str) -> str | None:
 
 
 def _open_cmd(path: Path) -> list[str]:
+    if sys.platform == "win32":
+        return ["cmd", "/c", "start", "", str(path)]
     opener = "open" if sys.platform == "darwin" else "xdg-open"
     return [opener, str(path)]
 
 
 def _open_detached(path: Path) -> None:
+    if sys.platform == "win32" and hasattr(os, "startfile"):
+        os.startfile(str(path))  # type: ignore[attr-defined]
+        return
     subprocess.Popen(
         _open_cmd(path),
         start_new_session=True,
@@ -68,7 +73,14 @@ def notify(
         if actions:
             for label, argv in actions[:3]:
                 cmd.extend(["--action", label, *argv])
-        res = subprocess.run(cmd, capture_output=print_id, text=True, check=False)
+        res = subprocess.run(
+            cmd,
+            capture_output=print_id,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
         if print_id and res.returncode == 0:
             raw = res.stdout.strip()
             if raw.isdigit():
@@ -87,7 +99,14 @@ def notify(
         cmd.append(headline)
         if description:
             cmd.append(description)
-        res = subprocess.run(cmd, capture_output=print_id, text=True, check=False)
+        res = subprocess.run(
+            cmd,
+            capture_output=print_id,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
         if print_id and res.returncode == 0:
             raw = res.stdout.strip()
             if raw.isdigit():
@@ -116,7 +135,33 @@ def _is_wuolah_url(text: str) -> bool:
     return host == "wuolah.com" or host.endswith(".wuolah.com")
 
 
+def _get_windows_shell_folder(value_name: str) -> Path | None:
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+
+        subkey = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+            raw, _ = winreg.QueryValueEx(key, value_name)
+        if isinstance(raw, str) and raw.strip():
+            expanded = Path(os.path.expandvars(raw.strip()))
+            if expanded != Path.home():
+                return expanded
+    except OSError:
+        return None
+    return None
+
+
 def _get_xdg_dir(kind: str) -> Path | None:
+    if sys.platform == "win32":
+        win_keys = {
+            "DOWNLOAD": "{374DE290-123F-4565-9164-39C4925E467B}",
+            "DOCUMENTS": "Personal",
+        }
+        key_name = win_keys.get(kind)
+        return _get_windows_shell_folder(key_name) if key_name else None
+
     xdg_user_dir = shutil.which("xdg-user-dir")
     if not xdg_user_dir:
         return None
@@ -124,6 +169,8 @@ def _get_xdg_dir(kind: str) -> Path | None:
         [xdg_user_dir, kind],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
     )
     raw = res.stdout.strip()
@@ -146,7 +193,7 @@ def _get_downloads_dir() -> Path:
 
 def _format_display_path(path: Path) -> str:
     try:
-        return f"~/{path.relative_to(Path.home())}"
+        return f"~{os.sep}{path.relative_to(Path.home())}"
     except ValueError:
         return str(path)
 
@@ -183,18 +230,16 @@ def run_hotkey() -> int:
     try:
         clip = read_clipboard()
     except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
         notify("Wuolah", str(exc), urgency="normal", transient=True)
         time.sleep(1.5)
         dismiss_notifications("Wuolah")
         return 1
 
     if not _is_wuolah_url(clip):
-        notify(
-            "Wuolah",
-            "Copia primero una URL de Wuolah en el navegador.",
-            urgency="normal",
-            transient=True,
-        )
+        msg = "Copia primero una URL de Wuolah en el navegador."
+        print(f"Error: {msg}", file=sys.stderr)
+        notify("Wuolah", msg, urgency="normal", transient=True)
         time.sleep(1.5)
         dismiss_notifications("Wuolah")
         return 1
@@ -324,7 +369,7 @@ def _prompt_destination(ctx: DocumentContext) -> str:
     elif raw_folder.isdigit() and int(raw_folder) < len(choices):
         chosen_dir = choices[int(raw_folder)][1]
     else:
-        chosen_dir = Path(os.path.expanduser(raw_folder))
+        chosen_dir = Path(os.path.expanduser(os.path.expandvars(raw_folder)))
 
     raw_name = input("Nombre (Enter = automático limpio, sin .pdf): ").strip()
     if not raw_name:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -11,38 +12,135 @@ from pathlib import Path
 from .config import CLEANER_SCRIPT
 
 
+def _first_existing_file(paths: list[Path]) -> str | None:
+    for candidate in paths:
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def _find_glob_match(patterns: list[tuple[Path, str]]) -> str | None:
+    for parent, glob_pattern in patterns:
+        if parent.is_dir():
+            matches = sorted(parent.glob(glob_pattern))
+            if matches:
+                return str(matches[-1])
+    return None
+
+
 def _find_node_binary() -> str | None:
-    """Localiza node en PATH o en gestores habituales (mise, nvm, fnm, Homebrew)."""
+    """Localiza node en PATH o en ubicaciones comunes de Linux, macOS y Windows."""
     for name in ("node", "nodejs"):
         found = shutil.which(name)
         if found:
             return found
 
-    static_candidates = [
-        Path("/opt/homebrew/bin/node"),
-        Path("/usr/local/bin/node"),
-        Path("/usr/bin/node"),
-        Path("/usr/bin/nodejs"),
-        Path.home() / ".volta" / "bin" / "node",
-        Path.home() / ".local" / "share" / "mise" / "shims" / "node",
-    ]
-    for candidate in static_candidates:
-        if candidate.is_file():
-            return str(candidate)
+    if sys.platform == "win32":
+        program_files = Path(os.environ.get("ProgramFiles") or r"C:\Program Files")
+        program_files_x86 = Path(
+            os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)"
+        )
+        local_app_data = Path(
+            os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")
+        )
+        app_data = Path(
+            os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming")
+        )
+        choco = Path(os.environ.get("ChocolateyInstall") or r"C:\ProgramData\chocolatey")
+        nvm_home = Path(os.environ.get("NVM_HOME") or (app_data / "nvm"))
 
-    glob_patterns = [
-        Path.home() / ".local" / "share" / "mise" / "installs" / "node" / "*" / "bin" / "node",
-        Path.home() / ".nvm" / "versions" / "node" / "*" / "bin" / "node",
-        Path.home() / ".local" / "share" / "fnm" / "node-versions" / "*" / "installation" / "bin" / "node",
-    ]
-    for pattern in glob_patterns:
-        parent_str, rest = str(pattern).split("/*/", 1)
-        parent = Path(parent_str)
-        if parent.is_dir():
-            matches = sorted(parent.glob(f"*/{rest}"))
-            if matches:
-                return str(matches[-1])
-    return None
+        static_hit = _first_existing_file(
+            [
+                program_files / "nodejs" / "node.exe",
+                program_files_x86 / "nodejs" / "node.exe",
+                local_app_data / "Programs" / "nodejs" / "node.exe",
+                local_app_data / "Volta" / "bin" / "node.exe",
+                Path.home() / "scoop" / "shims" / "node.exe",
+                choco / "bin" / "node.exe",
+            ]
+        )
+        if static_hit:
+            return static_hit
+
+        return _find_glob_match(
+            [
+                (nvm_home, "*/node.exe"),
+                (app_data / "fnm" / "node-versions", "*/installation/node.exe"),
+                (local_app_data / "mise" / "installs" / "node", "*/node.exe"),
+                (local_app_data / "mise" / "installs" / "node", "*/bin/node.exe"),
+            ]
+        )
+
+    static_hit = _first_existing_file(
+        [
+            Path("/opt/homebrew/bin/node"),
+            Path("/usr/local/bin/node"),
+            Path("/usr/bin/node"),
+            Path("/usr/bin/nodejs"),
+            Path.home() / ".volta" / "bin" / "node",
+            Path.home() / ".local" / "share" / "mise" / "shims" / "node",
+        ]
+    )
+    if static_hit:
+        return static_hit
+
+    return _find_glob_match(
+        [
+            (Path.home() / ".local" / "share" / "mise" / "installs" / "node", "*/bin/node"),
+            (Path.home() / ".nvm" / "versions" / "node", "*/bin/node"),
+            (
+                Path.home() / ".local" / "share" / "fnm" / "node-versions",
+                "*/installation/bin/node",
+            ),
+        ]
+    )
+
+
+def _find_qpdf_binary() -> str | None:
+    """Localiza qpdf en PATH o en rutas habituales de instalación."""
+    found = shutil.which("qpdf")
+    if found:
+        return found
+
+    if sys.platform == "win32":
+        program_files = Path(os.environ.get("ProgramFiles") or r"C:\Program Files")
+        program_files_x86 = Path(
+            os.environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)"
+        )
+        local_app_data = Path(
+            os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local")
+        )
+        choco = Path(os.environ.get("ChocolateyInstall") or r"C:\ProgramData\chocolatey")
+
+        static_hit = _first_existing_file(
+            [
+                Path.home() / "scoop" / "shims" / "qpdf.exe",
+                choco / "bin" / "qpdf.exe",
+                Path(r"C:\msys64\ucrt64\bin\qpdf.exe"),
+                Path(r"C:\msys64\mingw64\bin\qpdf.exe"),
+            ]
+        )
+        if static_hit:
+            return static_hit
+
+        return _find_glob_match(
+            [
+                (program_files, "qpdf*/bin/qpdf.exe"),
+                (program_files_x86, "qpdf*/bin/qpdf.exe"),
+                (
+                    local_app_data / "Microsoft" / "WinGet" / "Packages",
+                    "*QPDF*/**/qpdf.exe",
+                ),
+            ]
+        )
+
+    return _first_existing_file(
+        [
+            Path("/usr/bin/qpdf"),
+            Path("/opt/homebrew/bin/qpdf"),
+            Path("/usr/local/bin/qpdf"),
+        ]
+    )
 
 
 def clean_pdf_file(input_pdf: Path, output_pdf: Path, verbose: bool) -> bool:
@@ -58,15 +156,7 @@ def clean_pdf_file(input_pdf: Path, output_pdf: Path, verbose: bool) -> bool:
 
     with tempfile.TemporaryDirectory() as tmpdir:
         wasm_input = input_pdf
-        qpdf_bin = shutil.which("qpdf") or (
-            "/usr/bin/qpdf"
-            if Path("/usr/bin/qpdf").is_file()
-            else (
-                "/opt/homebrew/bin/qpdf"
-                if Path("/opt/homebrew/bin/qpdf").is_file()
-                else None
-            )
-        )
+        qpdf_bin = _find_qpdf_binary()
         if qpdf_bin:
             decrypted = Path(tmpdir) / "decrypted.pdf"
             qres = subprocess.run(
@@ -91,6 +181,8 @@ def clean_pdf_file(input_pdf: Path, output_pdf: Path, verbose: bool) -> bool:
             [node_bin, str(CLEANER_SCRIPT), str(wasm_input), str(output_pdf)],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         if nres.returncode != 0 or not output_pdf.is_file():
             if verbose and nres.stderr:

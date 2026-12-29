@@ -242,6 +242,13 @@ def request_download(
     return data
 
 
+def _is_directory_output(raw_output: str | None) -> bool:
+    if not raw_output:
+        return False
+    expanded = os.path.expanduser(os.path.expandvars(raw_output))
+    return expanded.endswith(("/", "\\", os.sep)) or Path(expanded).is_dir()
+
+
 def _download_signed_to_temp(
     session: requests.Session,
     download_url: str,
@@ -297,7 +304,7 @@ def _download_signed_to_temp(
             download_url, headers=headers, stream=True, timeout=opts.timeout
         ) as resp:
             resp.raise_for_status()
-            if raw_output is None or raw_output.endswith(("/", os.sep)):
+            if raw_output is None or _is_directory_output(raw_output):
                 server_name = extract_filename(
                     resp.headers.get("Content-Disposition"),
                     download_url,
